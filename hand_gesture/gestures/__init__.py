@@ -12,11 +12,15 @@ from .builtin import (
     OkSignGesture,
     ThumbsUpGesture,
     ThumbsDownGesture,
+    DwellClickGesture,
     SwipeGesture,
 )
+from .combos import ComboGesture, BothFistsGesture, BothOpenPalmsGesture, default_combos
 from .registry import GestureRecognizer
+from .hysteresis import Hysteresis
 
 __all__ = [
+    "Hysteresis",
     "Gesture",
     "GestureResult",
     "GestureMode",
@@ -33,4 +37,9 @@ __all__ = [
     "ThumbsUpGesture",
     "ThumbsDownGesture",
     "SwipeGesture",
+    "DwellClickGesture",
+    "ComboGesture",
+    "BothFistsGesture",
+    "BothOpenPalmsGesture",
+    "default_combos",
 ]

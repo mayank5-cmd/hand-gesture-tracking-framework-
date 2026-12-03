@@ -10,6 +10,8 @@ Spec syntax::
     key:alt+left
     key:page_down
     type:hello
+    system:alt_tab
+    sound:880,0.08
     log
     none
 """
@@ -21,7 +23,9 @@ from typing import Dict, Iterable, List
 from ..input.base import InputBackend
 from .base import Action
 from .cursor import ClickAction, DragAction, LogAction, MoveCursorAction, ScrollAction
+from .feedback import BeepAction
 from .keyboard import KeyAction, TypeAction
+from .system import SystemAction
 
 
 class NoAction(Action):
@@ -64,6 +68,16 @@ def build_action(spec: str, backend: InputBackend, smoothing: float = 0.4, gain:
         return TypeAction(arg)
     if name == "log":
         return LogAction()
+    if name in ("sound", "beep"):
+        parts = [p.strip() for p in arg.split(",") if p.strip()]
+        try:
+            frequency = float(parts[0]) if parts else 880.0
+            duration = float(parts[1]) if len(parts) > 1 else 0.08
+        except ValueError as exc:
+            raise ValueError(f"Invalid sound spec: {spec!r}") from exc
+        return BeepAction(frequency=frequency, duration=duration)
+    if name == "system":
+        return SystemAction(arg)
     raise ValueError(f"Unknown action spec: {spec!r}")
 
 

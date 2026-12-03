@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from typing import Dict, Optional, Tuple
 
+from ..filters import OneEuroFilter2D
 from .base import Action, ActionContext, ThrottledAction
 
 
@@ -16,7 +18,11 @@ class MoveCursorAction(Action):
         self.smoothing = max(0.0, min(1.0, smoothing))
         self.invert_x = invert_x
         self.gain = max(0.1, gain)
-        self._positions: Dict[str, Tuple[float, float]] = {}
+        # Higher `smoothing` => lower cutoff => steadier cursor.
+        self._min_cutoff = 0.5 + (1.0 - self.smoothing) * 2.0
+        self._beta = 0.02 + (1.0 - self.smoothing) * 0.06
+        self._filters: Dict[str, OneEuroFilter2D] = {}
+        self._last_time: Dict[str, float] = {}
 
     def execute(self, ctx: ActionContext) -> None:
         point = ctx.point
@@ -32,19 +38,20 @@ class MoveCursorAction(Action):
         tx, ty = nx * w, ny * h
 
         key = ctx.hand.key
-        previous = self._positions.get(key)
-        if previous is None:
-            x, y = tx, ty
-        else:
-            a = self.smoothing
-            x = a * tx + (1.0 - a) * previous[0]
-            y = a * ty + (1.0 - a) * previous[1]
-        self._positions[key] = (x, y)
+        now = time.perf_counter()
+        dt = now - self._last_time.get(key, now - 1.0 / 30.0)
+        self._last_time[key] = now
+        flt = self._filters.get(key)
+        if flt is None:
+            flt = OneEuroFilter2D(min_cutoff=self._min_cutoff, beta=self._beta)
+            self._filters[key] = flt
+        x, y = flt(tx, ty, dt)
         ctx.backend.move_to(x, y)
 
     def release(self, ctx: Optional[ActionContext] = None) -> None:
         if ctx is not None:
-            self._positions.pop(ctx.hand.key, None)
+            self._filters.pop(ctx.hand.key, None)
+            self._last_time.pop(ctx.hand.key, None)
 
 
 class ClickAction(Action):

@@ -91,7 +91,8 @@ class RecognizerTests(unittest.TestCase):
         self.assertEqual([e.name for e in events], ["FIST"])
         self.assertEqual(recognizer.update([fist], now=1.02), [])  # no spam
 
-        recognizer.update([make_hand()], now=1.10)  # release
+        recognizer.update([make_hand()], now=1.10)  # 1 missed frame: still held
+        recognizer.update([make_hand()], now=1.15)  # released after 2 missed frames
         self.assertEqual(recognizer.update([fist], now=1.40), [])
         self.assertEqual([e.name for e in recognizer.update([fist], now=1.41)], ["FIST"])
 

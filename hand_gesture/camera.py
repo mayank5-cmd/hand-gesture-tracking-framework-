@@ -13,8 +13,9 @@ import numpy as np
 @dataclass
 class CameraConfig:
     index: int = 0
-    width: int = 640
-    height: int = 480
+    # Larger frames give MediaPipe more detail for landmark precision.
+    width: int = 1280
+    height: int = 720
     fps: int = 30
     flip: bool = True  # mirror the frame so movement feels natural
     api_preference: Optional[int] = None  # e.g. cv2.CAP_DSHOW on Windows

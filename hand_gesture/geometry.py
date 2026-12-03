@@ -26,12 +26,26 @@ FINGER_TIPS = {
     "ring": RING_TIP,
     "pinky": PINKY_TIP,
 }
+FINGER_MCPS = {
+    "thumb": THUMB_MCP,
+    "index": INDEX_MCP,
+    "middle": MIDDLE_MCP,
+    "ring": RING_MCP,
+    "pinky": PINKY_MCP,
+}
 FINGER_PIPS = {
     "thumb": THUMB_IP,
     "index": INDEX_PIP,
     "middle": MIDDLE_PIP,
     "ring": RING_PIP,
     "pinky": PINKY_PIP,
+}
+FINGER_DIPS = {
+    "thumb": THUMB_IP,
+    "index": INDEX_DIP,
+    "middle": MIDDLE_DIP,
+    "ring": RING_DIP,
+    "pinky": PINKY_DIP,
 }
 FINGERS = tuple(FINGER_TIPS)
 
@@ -59,9 +73,34 @@ def distance(a, b) -> float:
 
 
 def hand_scale(landmarks: Sequence) -> float:
-    """A scale invariant unit: wrist -> middle finger MCP distance."""
-    value = distance(landmarks[WRIST], landmarks[MIDDLE_MCP])
+    """Scale-invariant unit based on the palm (stable under finger curl).
+
+    Combining palm width and palm length is more robust than a single wrist
+    measurement, which changes a lot with hand tilt and perspective.
+    """
+    width = distance(landmarks[INDEX_MCP], landmarks[PINKY_MCP])
+    length = distance(landmarks[WRIST], landmarks[MIDDLE_MCP])
+    value = 0.6 * width + 0.4 * length
     return value if value > 1e-6 else 1e-6
+
+
+def cosine_at_joint(a, b, c) -> float:
+    """Cosine of the angle at joint ``b`` between vectors b->a and b->c.
+
+    For a straight chain a-b-c the two vectors point in opposite directions,
+    so the cosine is ~-1.0; a fully folded chain gives a positive value.
+    Negating it yields a "straightness" score that is far more pose-independent
+    than comparing distances to the wrist.
+    """
+    ax, ay = xy(a)
+    bx, by = xy(b)
+    cx, cy = xy(c)
+    v1x, v1y = ax - bx, ay - by
+    v2x, v2y = cx - bx, cy - by
+    denom = math.hypot(v1x, v1y) * math.hypot(v2x, v2y)
+    if denom < 1e-9:
+        return 1.0
+    return (v1x * v2x + v1y * v2y) / denom
 
 
 def normalized_distance(a, b, landmarks: Sequence) -> float:
@@ -74,24 +113,24 @@ def pinch_distance(landmarks: Sequence) -> float:
     return normalized_distance(landmarks[THUMB_TIP], landmarks[INDEX_TIP], landmarks)
 
 
-def finger_extended(landmarks: Sequence, finger: str, margin: float = 1.12) -> bool:
-    """Whether a finger is extended (straight) rather than curled.
+def finger_extended(landmarks: Sequence, finger: str, min_cos: float = 0.55) -> bool:
+    """Whether a finger is extended, based on joint angles.
 
-    A finger is considered extended when its tip is meaningfully farther
-    from the wrist than its PIP joint. The same test works for the thumb
-    using its IP joint, with a slightly smaller margin.
+    Two consecutive joints must both be nearly straight. For non-thumb
+    fingers that means MCP->PIP->DIP and PIP->DIP->TIP; for the thumb the
+    single MCP->IP->TIP chain is used. Joint-angle tests remain correct when
+    the hand is rotated, unlike distance-to-wrist heuristics.
     """
-    tip = landmarks[FINGER_TIPS[finger]]
+    mcp = landmarks[FINGER_MCPS[finger]]
     pip = landmarks[FINGER_PIPS[finger]]
-    wrist = landmarks[WRIST]
-    m = margin if finger != "thumb" else 1.06
-    # Additional thumb test: the tip must also be clear of the palm centre.
+    dip = landmarks[FINGER_DIPS[finger]]
+    tip = landmarks[FINGER_TIPS[finger]]
     if finger == "thumb":
-        tip_to_palm = distance(tip, landmarks[INDEX_MCP])
-        pip_to_palm = distance(pip, landmarks[INDEX_MCP])
-        if tip_to_palm <= pip_to_palm * 1.02:
-            return False
-    return distance(tip, wrist) > distance(pip, wrist) * m
+        return -cosine_at_joint(mcp, pip, tip) >= min_cos
+    return (
+        -cosine_at_joint(mcp, pip, dip) >= min_cos
+        and -cosine_at_joint(pip, dip, tip) >= min_cos
+    )
 
 
 def extended_fingers(landmarks: Sequence) -> Dict[str, bool]:

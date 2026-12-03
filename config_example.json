@@ -1,0 +1,71 @@
+{
+  "camera": {
+    "index": 0,
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "flip": true,
+    "api_preference": null
+  },
+  "tracker": {
+    "model_path": "C:\\Users\\mayan\\Downloads\\hand_gesture\\models\\hand_landmarker.task",
+    "num_hands": 2,
+    "min_detection_confidence": 0.6,
+    "min_presence_confidence": 0.6,
+    "min_tracking_confidence": 0.7,
+    "delegate": "CPU",
+    "smooth_landmarks": true,
+    "min_cutoff": 1.0,
+    "beta": 0.05,
+    "d_cutoff": 1.0
+  },
+  "recognizer": {
+    "confirm_frames": 3,
+    "cooldown": 0.3,
+    "release_frames": 2,
+    "gestures": null
+  },
+  "backend": "auto",
+  "smoothing": 0.4,
+  "cursor_gain": 1.2,
+  "show_window": true,
+  "max_fps": 0,
+  "profile": "cursor",
+  "log_events": null,
+  "show_stats": false,
+  "bindings": {
+    "POINT": [
+      "cursor.move"
+    ],
+    "PINCH": [
+      "cursor.drag"
+    ],
+    "FIST": [
+      "cursor.click:left"
+    ],
+    "VICTORY": [
+      "cursor.double_click"
+    ],
+    "OK_SIGN": [
+      "cursor.right_click"
+    ],
+    "THUMBS_UP": [
+      "cursor.scroll:2"
+    ],
+    "THUMBS_DOWN": [
+      "cursor.scroll:-2"
+    ],
+    "SWIPE_LEFT": [
+      "key:alt+left"
+    ],
+    "SWIPE_RIGHT": [
+      "key:alt+right"
+    ],
+    "SWIPE_UP": [
+      "system:alt_tab"
+    ],
+    "SWIPE_DOWN": [
+      "system:show_desktop"
+    ]
+  }
+}

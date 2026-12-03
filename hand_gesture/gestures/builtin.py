@@ -13,10 +13,12 @@ from typing import Deque, Dict, Optional, Tuple
 from .. import geometry as geo
 from ..hand import Hand
 from .base import Gesture, GestureMode, GestureResult
+from .hysteresis import Hysteresis
 
 # Tunables (in hand-scale units unless noted)
-PINCH_ON = 0.35
+PINCH_ON, PINCH_OFF = 0.32, 0.46
 OK_ON = 0.30
+THUMB_ON, THUMB_OFF = 0.08, 0.05
 SWIPE_WINDOW = 0.35       # seconds of history used to estimate velocity
 SWIPE_MIN_SPEED = 1.1     # normalized frame units / second
 
@@ -30,12 +32,18 @@ class PinchGesture(Gesture):
     priority = 10
     confirm_frames = 2
 
+    def __init__(self):
+        self._hysteresis = Hysteresis(PINCH_ON, PINCH_OFF)
+
     def detect(self, hand: Hand) -> Optional[GestureResult]:
-        active = hand.pinch < PINCH_ON
+        active = self._hysteresis(hand.key, hand.pinch)
         return GestureResult(
             active=active,
             data={"point": hand.pinch_point(), "distance": hand.pinch},
         )
+
+    def reset(self) -> None:
+        self._hysteresis.reset()
 
 
 class PointGesture(Gesture):
@@ -128,16 +136,25 @@ class ThumbsUpGesture(Gesture):
     group = "command"
     priority = 9
 
+    def __init__(self):
+        # Negated thresholds: activate when the offset is large *positive*,
+        # deactivate only after it drops back into the dead band.
+        self._hysteresis = Hysteresis(-THUMB_ON, -THUMB_OFF)
+
     def detect(self, hand: Hand) -> Optional[GestureResult]:
         ext = hand.extended
         tip_y = hand.point(geo.THUMB_TIP)[1]
         wrist_y = hand.point(geo.WRIST)[1]
+        offset = (wrist_y - tip_y) / hand.scale
         active = (
             ext["thumb"]
             and hand.extended_count == 0
-            and tip_y < wrist_y - 0.02
+            and self._hysteresis(hand.key, -offset)
         )
         return GestureResult(active=active, data={"point": hand.fingertip("thumb")})
+
+    def reset(self) -> None:
+        self._hysteresis.reset()
 
 
 class ThumbsDownGesture(Gesture):
@@ -148,16 +165,77 @@ class ThumbsDownGesture(Gesture):
     group = "command"
     priority = 9
 
+    def __init__(self):
+        self._hysteresis = Hysteresis(-THUMB_ON, -THUMB_OFF)
+
     def detect(self, hand: Hand) -> Optional[GestureResult]:
         ext = hand.extended
         tip_y = hand.point(geo.THUMB_TIP)[1]
         wrist_y = hand.point(geo.WRIST)[1]
+        offset = (tip_y - wrist_y) / hand.scale
         active = (
             ext["thumb"]
             and hand.extended_count == 0
-            and tip_y > wrist_y + 0.02
+            and self._hysteresis(hand.key, -offset)
         )
         return GestureResult(active=active, data={"point": hand.fingertip("thumb")})
+
+    def reset(self) -> None:
+        self._hysteresis.reset()
+
+
+class DwellClickGesture(Gesture):
+    """Accessibility gesture: hold the pointed index finger still to click.
+
+    Combines the POINT pose with a low-velocity dwell. Fires once per dwell
+    thanks to the recognizer's rising-edge detection and cooldown.
+    """
+
+    name = "DWELL_CLICK"
+    mode = GestureMode.DISCRETE
+    group = "command"
+    priority = 7
+    cooldown = 0.7
+    confirm_frames = 1
+
+    def __init__(self, dwell_time: float = 0.6, max_speed: float = 0.15):
+        self.dwell_time = dwell_time
+        self.max_speed = max_speed
+        self._history: Dict[str, Deque[Tuple[float, float, float]]] = {}
+
+    def detect(self, hand: Hand) -> Optional[GestureResult]:
+        ext = hand.extended
+        pointing = (
+            ext["index"]
+            and not ext["middle"]
+            and not ext["ring"]
+            and not ext["pinky"]
+        )
+        if not pointing:
+            self._history.pop(hand.key, None)
+            return GestureResult(active=False, data={})
+
+        x, y = hand.fingertip("index")
+        hist = self._history.setdefault(hand.key, deque(maxlen=60))
+        hist.append((hand.timestamp, x, y))
+        cutoff = hand.timestamp - self.dwell_time
+        while len(hist) > 2 and hist[0][0] < cutoff:
+            hist.popleft()
+
+        active = False
+        span = 0.0
+        if len(hist) >= 2:
+            t0, x0, y0 = hist[0]
+            t1, x1, y1 = hist[-1]
+            span = t1 - t0
+            if span >= self.dwell_time * 0.8:
+                speed = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / max(span, 1e-3)
+                active = speed <= self.max_speed
+
+        return GestureResult(active=active, data={"point": (x, y), "dwell": span})
+
+    def reset(self) -> None:
+        self._history.clear()
 
 
 class SwipeGesture(Gesture):
@@ -230,6 +308,7 @@ BUILTIN_GESTURES = (
     OkSignGesture,
     ThumbsUpGesture,
     ThumbsDownGesture,
+    DwellClickGesture,
     SwipeGesture,
 )
 
@@ -245,6 +324,7 @@ def default_gestures() -> list:
         OkSignGesture(),
         ThumbsUpGesture(),
         ThumbsDownGesture(),
+        DwellClickGesture(),
         SwipeGesture("left"),
         SwipeGesture("right"),
         SwipeGesture("up"),
